@@ -14,6 +14,7 @@ export function toFieldData(r) {
     slug: 'google-' + createHash('sha1').update(r.name).digest('hex').slice(0, 12),
     comment: `"${body}"`,
     'review-date': r.publishTime,
+    rating: r.rating,
     // Avatar field allows max 60x60; Google photo URLs take a size suffix.
     avatar: { url: r.authorAttribution.photoUri.replace(/=s\d+/, '=s60'), alt: r.authorAttribution.displayName },
   };
@@ -38,17 +39,27 @@ async function main() {
   const reviews = (place.reviews || []).filter(keep);
 
   const wf = { Authorization: `Bearer ${WEBFLOW_TOKEN}`, 'Content-Type': 'application/json' };
-  const slugs = new Set();
+  const existing = new Map(); // slug -> item
   for (let offset = 0; ; offset += 100) {
     const page = await api(`https://api.webflow.com/v2/collections/${COLLECTION_ID}/items?limit=100&offset=${offset}`, { headers: wf });
-    page.items.forEach((i) => slugs.add(i.fieldData.slug));
+    page.items.forEach((i) => existing.set(i.fieldData.slug, i));
     if (offset + 100 >= page.pagination.total) break;
   }
 
   let added = 0;
   for (const r of reviews) {
     const fieldData = toFieldData(r);
-    if (slugs.has(fieldData.slug)) continue;
+    const item = existing.get(fieldData.slug);
+    if (item) {
+      // Backfills older items and follows reviewers who change their stars.
+      if (item.fieldData.rating !== r.rating) {
+        await api(`https://api.webflow.com/v2/collections/${COLLECTION_ID}/items/${item.id}/live`, {
+          method: 'PATCH', headers: wf, body: JSON.stringify({ fieldData: { rating: r.rating } }),
+        });
+        console.log(`Rating updated: ${fieldData.name} -> ${r.rating}★`);
+      }
+      continue;
+    }
     await api(`https://api.webflow.com/v2/collections/${COLLECTION_ID}/items/live`, {
       method: 'POST', headers: wf,
       body: JSON.stringify({ isArchived: false, isDraft: false, fieldData }),
