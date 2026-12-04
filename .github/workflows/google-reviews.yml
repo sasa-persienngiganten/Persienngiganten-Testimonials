@@ -1,0 +1,19 @@
+name: Sync Google reviews to Webflow
+on:
+  schedule:
+    - cron: '0 5 * * *' # daily, 05:00 UTC
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test google-reviews/sync.test.mjs
+      - run: node google-reviews/sync.mjs
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GOOGLE_PLACE_ID: ${{ secrets.GOOGLE_PLACE_ID }}
+          WEBFLOW_TOKEN: ${{ secrets.WEBFLOW_TOKEN }}
